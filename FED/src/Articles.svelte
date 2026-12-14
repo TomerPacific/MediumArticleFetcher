@@ -1,51 +1,98 @@
 <script lang="ts">
-    import { articles } from './AppStore'
+  import { articles, userProfile } from './AppStore';
 
-    function convertTimestampToDate(timestamp:number): string {
-        const date:Date = new Date(timestamp)
-        const day = date.getDate()
-        const month = date.getMonth() + 1   // Month is zero based
-        const year = date.getFullYear()
-        return month + "/" + day + "/" + year
-        
-    }
+  function convertTimestampToDate(timestamp: number): string {
+    if (!timestamp) return 'Date unavailable';
+    // Some feeds provide seconds while others provide milliseconds.
+    const normalizedTimestamp = timestamp < 1000000000000 ? timestamp * 1000 : timestamp;
+    const date = new Date(normalizedTimestamp);
+    if (Number.isNaN(date.getTime())) return 'Date unavailable';
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    }).format(date);
+  }
 
+  function getCategories(category: string[] | string | undefined): string[] {
+    if (Array.isArray(category)) return category.filter(Boolean).slice(0, 3);
+    if (typeof category === 'string' && category.length > 0) return [category];
+    return [];
+  }
+
+  function getExcerpt(content: string | undefined): string {
+    if (!content) return '';
+    const plainText = content
+      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (plainText.length <= 155) return plainText;
+    return `${plainText.slice(0, 152).trimEnd()}…`;
+  }
 </script>
 
-<main>
-    <div id="grid-container">
-        {#each $articles as article}
-        <div class="grid-item">
-            <h4>
-                <a href="{article.link}" title="{article.title}">{article.title}</a>
-            </h4>
-            <h5>Published on: {convertTimestampToDate(article.published)}</h5>
-            <p>
-                Article Categories: {article.category}
-            </p>
-        </div>
-        {/each}
+{#if $userProfile !== undefined}
+  <section class="articles-section" aria-labelledby="articles-heading">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">THE READING LIST</p>
+        <h2 id="articles-heading">Latest stories</h2>
+        <p class="section-description">A collection of this writer’s published articles.</p>
+      </div>
+      <div class="results-count">
+        <strong>{$articles.length}</strong>
+        <span>{ $articles.length === 1 ? 'STORY' : 'STORIES' }</span>
+      </div>
     </div>
-</main>
 
-<style>
-    #articles {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        margin-top: 2%;
-    }
+    {#if $articles.length > 0}
+      <div id="grid-container">
+        {#each $articles as article, index (article.id || article.link || index)}
+          <article class="article-card">
+            <div class="article-card-topline">
+              <div class="article-categories">
+                {#each getCategories(article.category) as category}
+                  <span class="category-tag">{category}</span>
+                {/each}
+              </div>
+              <time>
+                {convertTimestampToDate(article.published)}
+              </time>
+            </div>
 
-    #grid-container {
-        display: grid;
-        grid-template-columns: auto auto auto;
-        grid-gap: 10px;
-        padding: 10px;
-    }
+            <h3>
+              <a href={article.link} title={article.title} target="_blank" rel="noreferrer">
+                {article.title || 'Untitled story'}
+              </a>
+            </h3>
 
-    .grid-item {
-        border: 2px solid black;
-        margin: 1%;
-    }
+            {#if getExcerpt(article.content || article.content_encoded)}
+              <p class="article-excerpt">{getExcerpt(article.content || article.content_encoded)}</p>
+            {:else}
+              <p class="article-excerpt article-excerpt-muted">Open this story on Medium to read more.</p>
+            {/if}
 
-</style>
+            <div class="article-card-footer">
+              <a class="read-link" href={article.link} target="_blank" rel="noreferrer">
+                Read story <span aria-hidden="true">↗</span>
+              </a>
+              <span class="article-index">{String(index + 1).padStart(2, '0')}</span>
+            </div>
+          </article>
+        {/each}
+      </div>
+    {:else}
+      <div class="empty-state">
+        <span class="empty-state-icon" aria-hidden="true">✳</span>
+        <h3>No articles found</h3>
+        <p>This writer’s feed didn’t return any published articles. Try another username.</p>
+      </div>
+    {/if}
+  </section>
+{/if}

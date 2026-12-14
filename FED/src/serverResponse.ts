@@ -1,6 +1,6 @@
 import type { Article } from "./article";
 
-export class ServerResponse {
+export interface ServerResponse {
     message: {
         category: string[];
         description: string;

@@ -1,19 +1,13 @@
 <script lang="ts">
-    import { errorMessage } from './AppStore';
+  import { errorMessage } from './AppStore';
 </script>
 
-<main>
-    <h3 class="errorMessage" class:show="{$errorMessage}">
-        {$errorMessage}
-    </h3>
-</main>
-
-<style>
-    .errorMessage {
-        display: none;
-    }
-
-    .errorMessage.show {
-        display: inline-block;
-    }
-</style>
+{#if $errorMessage}
+  <div class="error-message" role="alert">
+    <span class="error-icon" aria-hidden="true">!</span>
+    <div>
+      <strong>We couldn’t load those stories</strong>
+      <p>{$errorMessage}</p>
+    </div>
+  </div>
+{/if}

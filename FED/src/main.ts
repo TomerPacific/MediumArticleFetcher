@@ -1,8 +1,13 @@
-import './app.css'
-import App from './App.svelte'
+import './app.css';
+import { mount } from 'svelte';
+import App from './App.svelte';
 
-const app = new App({
-  target: document.getElementById('app')
-})
+const target = document.getElementById('app');
 
-export default app
+if (!target) {
+  throw new Error('Could not find the #app element to mount the application.');
+}
+
+const app = mount(App, { target });
+
+export default app;

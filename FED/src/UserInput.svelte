@@ -1,63 +1,81 @@
 <script lang="ts">
+  import { fetchMediumRSSFeed } from './fetchService';
+  import type { ServerResponse } from './serverResponse';
+  import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
+  import { UserProfile } from './UserProfile';
+  import type { Article } from './article';
 
-    import { fetchMediumRSSFeed } from './fetchService';
-    import type { ServerResponse } from './serverResponse';
-    import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
-    import { UserProfile } from './UserProfile';
-    import type { Article } from './article'
-    import { ENTER_KEY } from './constants'
+  let username = '';
 
-    let username = "";
-
-    function fetchArticlesByUsername() {
-        if (username.length === 0) {
-            return;
-        }
-
-        $shouldShowSpinner = true
-        $userName = username
-        
-        fetchMediumRSSFeed(username)
-        .then(function(response: ServerResponse) {
-            $shouldShowSpinner = false
-            let userData: UserProfile = new UserProfile(response.message.link, response.message.image);
-            $userProfile = userData
-            let filteredArticles = filterArticlesFromResponse(response.message.items)
-            $articles = filteredArticles
-        })
-        .catch(function(errMessage) {
-            $shouldShowSpinner = false
-            $errorMessage = errMessage
-        })
+  function fetchArticlesByUsername() {
+    const searchUsername = username.trim().replace(/^@/, '');
+    if (searchUsername.length === 0 || $shouldShowSpinner) {
+      return;
     }
 
-    function filterArticlesFromResponse(mediumArticles: Article[]) : Article[] {
-        //If an item does not have a category attribute it is not an article
-        let filteredArticles = mediumArticles.filter(function(article: Article) {
-            return article.hasOwnProperty('category');
-        });
+    $shouldShowSpinner = true;
+    $errorMessage = '';
 
-        return filteredArticles;
-    } 
+    fetchMediumRSSFeed(searchUsername)
+      ?.then(function (response: ServerResponse) {
+        $shouldShowSpinner = false;
+        const userData: UserProfile = new UserProfile(response.message.link, response.message.image);
+        $userName = searchUsername;
+        $userProfile = userData;
+        $articles = filterArticlesFromResponse(response.message.items || []);
+      })
+      .catch(function (errMessage) {
+        $shouldShowSpinner = false;
+        $errorMessage = String(errMessage || 'Something went wrong while fetching articles.');
+      });
+  }
 
-    function handleOnKeyDownPressed(event) {
-        if (event.key === ENTER_KEY || event.code === ENTER_KEY) {
-            fetchArticlesByUsername()
-        }
-    }
-
+  function filterArticlesFromResponse(mediumArticles: Article[]): Article[] {
+    // If an item does not have a category attribute it is not an article.
+    return mediumArticles.filter(function (article: Article) {
+      return Object.prototype.hasOwnProperty.call(article, 'category');
+    });
+  }
 </script>
 
-<svelte:window on:keydown={handleOnKeyDownPressed}/>
+<section class="search-hero" aria-labelledby="page-title">
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="eyebrow-dot"></span> WRITER DISCOVERY</p>
+    <h1 id="page-title">Good stories start<br class="desktop-break" /> with <em>good writers.</em></h1>
+    <p class="hero-description">
+      Find a Medium writer and explore their published stories, all in one place.
+    </p>
+  </div>
 
-
-<main>
-    <div id="userInput">
-        <input id="username" type="text" placeholder="Username?" bind:value={username}/><button id="search" on:click={fetchArticlesByUsername}>Search</button>
+  <form class="search-form" on:submit|preventDefault={fetchArticlesByUsername}>
+    <label for="username">Medium username</label>
+    <div class="search-control">
+      <span class="input-prefix" aria-hidden="true">@</span>
+      <input
+        id="username"
+        name="username"
+        type="text"
+        placeholder="Enter a username"
+        bind:value={username}
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        disabled={$shouldShowSpinner}
+      />
+      <button id="search" type="submit" disabled={$shouldShowSpinner || username.trim().replace(/^@/, '').length === 0}>
+        {#if $shouldShowSpinner}
+          Searching...
+        {:else}
+          Find articles <span aria-hidden="true">↗</span>
+        {/if}
+      </button>
     </div>
-</main>
+    <p class="search-hint">Enter the username only — with or without the @ symbol.</p>
+  </form>
 
-
-<style>
-
-</style>
+  <div class="hero-decoration" aria-hidden="true">
+    <span class="decoration-line"></span>
+    <span class="decoration-circle"></span>
+    <span class="decoration-word">READ<br />MORE</span>
+  </div>
+</section>

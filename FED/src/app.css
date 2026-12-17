@@ -257,6 +257,14 @@ input:focus-visible {
   opacity: 0.58;
 }
 
+.search-control button.cancel-button {
+  background: #686d64;
+}
+
+.search-control button.cancel-button:hover:not(:disabled) {
+  background: #50554d;
+}
+
 .search-control button span {
   margin-left: 5px;
   font-size: 16px;

@@ -22,7 +22,7 @@
 
     try {
       const response = await fetchMediumRSSFeed(searchUsername, requestController.signal);
-      if (!response || requestController.signal.aborted) {
+      if (requestController.signal.aborted) {
         return;
       }
 

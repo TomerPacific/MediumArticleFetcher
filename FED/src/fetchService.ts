@@ -1,39 +1,115 @@
-import { GET_REQUEST, READY_STATE_OK, RESPONSE_STATUS_OK, ENDPOINT } from './constants';
+import { ENDPOINT } from './constants';
 import type { ServerResponse } from './serverResponse';
 
-export function fetchMediumRSSFeed(username: string): Promise<ServerResponse> | undefined {
-  if (username.length === 0) {
-    return undefined;
+/**
+ * Maximum time allowed for a Medium article request, including reading its body.
+ *
+ * The endpoint is hosted on Render, where an idle instance may need time to
+ * start. Keep this value centralized so it can be tuned if real response-time
+ * measurements indicate that a shorter or longer timeout is appropriate.
+ */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * Fetch the Medium RSS data for a username.
+ *
+ * The function always returns a Promise: invalid input is reported as a
+ * rejected Promise rather than an undefined return value.
+ */
+export async function fetchMediumRSSFeed(
+  username: string,
+  signal?: AbortSignal
+): Promise<ServerResponse> {
+  const normalizedUsername = username.trim().replace(/^@/, '');
+  if (normalizedUsername.length === 0) {
+    throw new Error('Please enter a Medium username.');
   }
 
-  return fetchArticles(username);
+  return fetchArticles(normalizedUsername, signal);
 }
 
-function fetchArticles(username: string): Promise<ServerResponse> {
-  const request: XMLHttpRequest = new XMLHttpRequest();
-  const url = ENDPOINT + encodeURIComponent(username);
-  request.open(GET_REQUEST, url);
-  request.setRequestHeader('Content-Type', 'application/json');
+async function fetchArticles(username: string, signal?: AbortSignal): Promise<ServerResponse> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
 
-  return new Promise<ServerResponse>(function (resolve, reject) {
-    request.onreadystatechange = function () {
-      if (this.readyState === READY_STATE_OK && this.status === RESPONSE_STATUS_OK) {
-        try {
-          const response: ServerResponse = JSON.parse(this.responseText);
-          resolve(response);
-        } catch (exception) {
-          reject('The server returned an invalid response.');
-        }
-      } else if (this.readyState === READY_STATE_OK && this.status !== RESPONSE_STATUS_OK) {
-        const errorMsg = this.statusText ? this.statusText : 'Error in response';
-        reject(errorMsg);
-      }
-    };
+  const controller = new AbortController();
+  let timedOut = false;
+
+  // Forward caller cancellation to the controller used by fetch().
+  const abortRequest = () => controller.abort();
+  signal?.addEventListener('abort', abortRequest, { once: true });
+
+  // The timeout covers both the HTTP request and reading/parsing its body.
+  const timeoutId: ReturnType<typeof setTimeout> = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${ENDPOINT}${encodeURIComponent(username)}`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const status = response.statusText
+        ? `${response.status} ${response.statusText}`
+        : String(response.status);
+      throw new Error(`The server returned an error (${status}). Please try again.`);
+    }
 
     try {
-      request.send(null);
-    } catch (exception) {
-      reject('Unable to send the request. Please try again.');
+      return await response.json() as ServerResponse;
+    } catch (error: unknown) {
+      // Aborts and body-read/network failures should retain their original
+      // classification. Only malformed JSON is an invalid server response.
+      if (controller.signal.aborted || isAbortError(error)) {
+        throw error;
+      }
+
+      if (error instanceof SyntaxError) {
+        throw new Error('The server returned an invalid response.');
+      }
+
+      throw error;
     }
-  });
+  } catch (error: unknown) {
+    if (timedOut) {
+      throw new Error(`The request timed out after ${REQUEST_TIMEOUT_MS / 1000} seconds. Please try again.`);
+    }
+
+    if (signal?.aborted || isAbortError(error)) {
+      throw createAbortError();
+    }
+
+    if (error instanceof TypeError) {
+      throw new Error('Unable to connect to the server. Please check your connection and try again.');
+    }
+
+    if (error instanceof Error) {
+      throw error;
+    }
+
+    throw new Error('An unexpected error occurred while fetching articles. Please try again.');
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', abortRequest);
+  }
+}
+
+/** Works with DOMException and AbortError objects from other realms. */
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'AbortError'
+  );
+}
+
+function createAbortError(): Error {
+  const error = new Error('The request was cancelled.');
+  error.name = 'AbortError';
+  return error;
 }

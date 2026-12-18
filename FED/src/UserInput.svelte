@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { fetchMediumRSSFeed } from './fetchService';
   import type { ServerResponse } from './serverResponse';
   import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
@@ -6,29 +7,60 @@
   import type { Article } from './article';
 
   let username = '';
+  let activeRequestController: AbortController | undefined;
 
-  function fetchArticlesByUsername() {
+  async function fetchArticlesByUsername(): Promise<void> {
     const searchUsername = username.trim().replace(/^@/, '');
     if (searchUsername.length === 0 || $shouldShowSpinner) {
       return;
     }
 
+    const requestController = new AbortController();
+    activeRequestController = requestController;
     $shouldShowSpinner = true;
     $errorMessage = '';
 
-    fetchMediumRSSFeed(searchUsername)
-      ?.then(function (response: ServerResponse) {
+    try {
+      const response = await fetchMediumRSSFeed(searchUsername, requestController.signal);
+      if (requestController.signal.aborted) {
+        return;
+      }
+
+      const userData: UserProfile = new UserProfile(response.message.link, response.message.image);
+      $userName = searchUsername;
+      $userProfile = userData;
+      $articles = filterArticlesFromResponse(response.message.items || []);
+    } catch (error: unknown) {
+      // Cancelling a search is an expected user action, not an application error.
+      if (!isAbortError(error)) {
+        $errorMessage = error instanceof Error
+          ? error.message
+          : 'Something went wrong while fetching articles.';
+      }
+    } finally {
+      if (activeRequestController === requestController) {
+        activeRequestController = undefined;
         $shouldShowSpinner = false;
-        const userData: UserProfile = new UserProfile(response.message.link, response.message.image);
-        $userName = searchUsername;
-        $userProfile = userData;
-        $articles = filterArticlesFromResponse(response.message.items || []);
-      })
-      .catch(function (errMessage) {
-        $shouldShowSpinner = false;
-        $errorMessage = String(errMessage || 'Something went wrong while fetching articles.');
-      });
+      }
+    }
   }
+
+  function handleSearchSubmit(event: SubmitEvent): void {
+    event.preventDefault();
+    void fetchArticlesByUsername();
+  }
+
+  function cancelSearch(): void {
+    activeRequestController?.abort();
+  }
+
+  function isAbortError(error: unknown): boolean {
+    return error instanceof Error && error.name === 'AbortError';
+  }
+
+  onDestroy(() => {
+    activeRequestController?.abort();
+  });
 
   function filterArticlesFromResponse(mediumArticles: Article[]): Article[] {
     // If an item does not have a category attribute it is not an article.
@@ -47,7 +79,7 @@
     </p>
   </div>
 
-  <form class="search-form" on:submit|preventDefault={fetchArticlesByUsername}>
+  <form class="search-form" onsubmit={handleSearchSubmit}>
     <label for="username">Medium username</label>
     <div class="search-control">
       <span class="input-prefix" aria-hidden="true">@</span>
@@ -62,13 +94,25 @@
         spellcheck="false"
         disabled={$shouldShowSpinner}
       />
-      <button id="search" type="submit" disabled={$shouldShowSpinner || username.trim().replace(/^@/, '').length === 0}>
-        {#if $shouldShowSpinner}
-          Searching...
-        {:else}
+      {#if $shouldShowSpinner}
+        <button
+          id="cancel-search"
+          class="cancel-button"
+          type="button"
+          onclick={cancelSearch}
+          aria-label="Cancel article search"
+        >
+          Cancel search
+        </button>
+      {:else}
+        <button
+          id="search"
+          type="submit"
+          disabled={username.trim().replace(/^@/, '').length === 0}
+        >
           Find articles <span aria-hidden="true">↗</span>
-        {/if}
-      </button>
+        </button>
+      {/if}
     </div>
     <p class="search-hint">Enter the username only — with or without the @ symbol.</p>
   </form>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { articles, userProfile } from './AppStore';
 
-  function convertTimestampToDate(timestamp: number): string {
+  function convertTimestampToDate(timestamp: number | undefined): string {
     if (!timestamp) return 'Date unavailable';
     // Some feeds provide seconds while others provide milliseconds.
     const normalizedTimestamp = timestamp < 1000000000000 ? timestamp * 1000 : timestamp;
@@ -14,10 +14,8 @@
     }).format(date);
   }
 
-  function getCategories(category: string[] | string | undefined): string[] {
-    if (Array.isArray(category)) return category.filter(Boolean).slice(0, 3);
-    if (typeof category === 'string' && category.length > 0) return [category];
-    return [];
+  function getCategories(category: string[] | undefined): string[] {
+    return category?.slice(0, 3) ?? [];
   }
 
   function getExcerpt(content: string | undefined): string {

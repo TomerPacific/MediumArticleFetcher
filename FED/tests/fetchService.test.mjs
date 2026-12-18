@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
-// Compile the two TypeScript modules into a temporary ESM directory so these
+// Compile the TypeScript modules into a temporary ESM directory so these
 // tests can run with Node's built-in test runner without adding a test framework.
 const compiledDirectory = await mkdtemp(join(tmpdir(), 'medium-fetch-service-'));
 
-for (const fileName of ['constants.ts', 'fetchService.ts']) {
+for (const fileName of ['constants.ts', 'serverResponse.ts', 'fetchService.ts']) {
   const source = await readFile(new URL(`../src/${fileName}`, import.meta.url), 'utf8');
   const result = ts.transpileModule(source, {
     compilerOptions: {
@@ -23,10 +23,9 @@ for (const fileName of ['constants.ts', 'fetchService.ts']) {
 
   // Node ESM requires file extensions on relative imports. Vite/TypeScript
   // resolve the extensionless source import in the application itself.
-  const output = result.outputText.replace(
-    /from\s+(['"])\.\/constants\1/g,
-    'from "./constants.js"'
-  );
+  const output = result.outputText
+    .replace(/from\s+(['"])\.\/constants\1/g, 'from "./constants.js"')
+    .replace(/from\s+(['"])\.\/serverResponse\1/g, 'from "./serverResponse.js"');
   await writeFile(join(compiledDirectory, fileName.replace(/\.ts$/, '.js')), output);
 }
 
@@ -147,7 +146,65 @@ test('classifies body-read TypeErrors as network errors, not invalid JSON', asyn
 test('classifies malformed JSON as an invalid server response', async () => {
   globalThis.fetch = async () => new Response('{ malformed json', { status: 200 });
 
-  await assert.rejects(fetchMediumRSSFeed('example'), /invalid response/);
+  await assert.rejects(fetchMediumRSSFeed('example'), /malformed JSON/);
+});
+
+test('rejects a successful HTTP response with an invalid API shape', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [{ title: 'Article without a link' }]
+    }
+  }), { status: 200 });
+
+  await assert.rejects(
+    fetchMediumRSSFeed('example'),
+    /Invalid server response: response\.message\.items\[0\]\.link is required/
+  );
+});
+
+test('retains valid articles when optional category metadata is missing', async () => {
+  const responseWithoutCategory = {
+    message: {
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'Article without a category',
+        link: 'https://medium.com/@example/article'
+      }]
+    }
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify(responseWithoutCategory), { status: 200 });
+
+  const result = await fetchMediumRSSFeed('example');
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].category, undefined);
+});
+
+test('accepts the backend RSS shape with object enclosures and a scalar feed category', async () => {
+  const rssToJsonResponse = {
+    message: {
+      category: 'Technology',
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'Story with an RSS enclosure',
+        link: 'https://medium.com/@example/story',
+        enclosures: [{
+          url: 'https://cdn.example.com/story-image.jpg',
+          type: 'image/jpeg',
+          length: '4096'
+        }]
+      }]
+    }
+  };
+
+  globalThis.fetch = async () => new Response(JSON.stringify(rssToJsonResponse), { status: 200 });
+
+  const result = await fetchMediumRSSFeed('example');
+
+  assert.deepEqual(result.message.category, ['Technology']);
+  assert.equal(result.message.items[0].title, 'Story with an RSS enclosure');
+  assert.equal(Object.hasOwn(result.message.items[0], 'enclosures'), false);
 });
 
 test('reports AbortError objects even when they are not Error instances', async () => {

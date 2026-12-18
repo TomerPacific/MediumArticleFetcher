@@ -1,4 +1,5 @@
 import { ENDPOINT } from './constants';
+import { parseServerResponse } from './serverResponse';
 import type { ServerResponse } from './serverResponse';
 
 /**
@@ -59,8 +60,9 @@ async function fetchArticles(username: string, signal?: AbortSignal): Promise<Se
       throw new Error(`The server returned an error (${status}). Please try again.`);
     }
 
+    let payload: unknown;
     try {
-      return await response.json() as ServerResponse;
+      payload = await response.json();
     } catch (error: unknown) {
       // Aborts and body-read/network failures should retain their original
       // classification. Only malformed JSON is an invalid server response.
@@ -69,11 +71,15 @@ async function fetchArticles(username: string, signal?: AbortSignal): Promise<Se
       }
 
       if (error instanceof SyntaxError) {
-        throw new Error('The server returned an invalid response.');
+        throw new Error('The server returned malformed JSON. Please try again.');
       }
 
       throw error;
     }
+
+    // Do not let untrusted JSON reach the UI or stores until its shape has
+    // been validated and normalized.
+    return parseServerResponse(payload);
   } catch (error: unknown) {
     if (timedOut) {
       throw new Error(`The request timed out after ${REQUEST_TIMEOUT_MS / 1000} seconds. Please try again.`);

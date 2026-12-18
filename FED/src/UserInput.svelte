@@ -1,10 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { fetchMediumRSSFeed } from './fetchService';
-  import type { ServerResponse } from './serverResponse';
   import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
   import { UserProfile } from './UserProfile';
-  import type { Article } from './article';
 
   let username = '';
   let activeRequestController: AbortController | undefined;
@@ -26,10 +24,13 @@
         return;
       }
 
-      const userData: UserProfile = new UserProfile(response.message.link, response.message.image);
+      // Prepare every value before committing the successful response to stores.
+      const userData: UserProfile = new UserProfile(response.message.link, response.message.image ?? '');
+      const userArticles = response.message.items;
+
       $userName = searchUsername;
       $userProfile = userData;
-      $articles = filterArticlesFromResponse(response.message.items || []);
+      $articles = userArticles;
     } catch (error: unknown) {
       // Cancelling a search is an expected user action, not an application error.
       if (!isAbortError(error)) {
@@ -62,12 +63,6 @@
     activeRequestController?.abort();
   });
 
-  function filterArticlesFromResponse(mediumArticles: Article[]): Article[] {
-    // If an item does not have a category attribute it is not an article.
-    return mediumArticles.filter(function (article: Article) {
-      return Object.prototype.hasOwnProperty.call(article, 'category');
-    });
-  }
 </script>
 
 <section class="search-hero" aria-labelledby="page-title">

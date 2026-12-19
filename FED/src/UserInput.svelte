@@ -1,68 +1,44 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { fetchMediumRSSFeed } from './fetchService';
-  import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
+  import {
+    shouldShowSpinner,
+    errorMessage,
+    userProfile,
+    userName,
+    articles,
+    clearPreviousSearchState
+  } from './AppStore';
   import { UserProfile } from './UserProfile';
+  import { createAuthorSearchController } from './searchController';
 
   let username = '';
-  let activeRequestController: AbortController | undefined;
 
-  async function fetchArticlesByUsername(): Promise<void> {
-    const searchUsername = username.trim().replace(/^@/, '');
-    if (searchUsername.length === 0 || $shouldShowSpinner) {
-      return;
-    }
-
-    const requestController = new AbortController();
-    activeRequestController = requestController;
-    $shouldShowSpinner = true;
-    $errorMessage = '';
-
-    try {
-      const response = await fetchMediumRSSFeed(searchUsername, requestController.signal);
-      if (requestController.signal.aborted) {
-        return;
-      }
-
-      // Prepare every value before committing the successful response to stores.
-      const userData: UserProfile = new UserProfile(response.message.link, response.message.image ?? '');
-      const userArticles = response.message.items;
-
-      $userName = searchUsername;
-      $userProfile = userData;
-      $articles = userArticles;
-    } catch (error: unknown) {
-      // Cancelling a search is an expected user action, not an application error.
-      if (!isAbortError(error)) {
-        $errorMessage = error instanceof Error
-          ? error.message
-          : 'Something went wrong while fetching articles.';
-      }
-    } finally {
-      if (activeRequestController === requestController) {
-        activeRequestController = undefined;
-        $shouldShowSpinner = false;
+  const searchController = createAuthorSearchController({
+    fetchArticles: fetchMediumRSSFeed,
+    createProfile: (link, image) => new UserProfile(link, image),
+    state: {
+      clearPreviousSearchState,
+      setLoading: (isLoading) => shouldShowSpinner.set(isLoading),
+      setError: (message) => errorMessage.set(message),
+      setResults: (searchedUsername, profile, fetchedArticles) => {
+        userName.set(searchedUsername);
+        userProfile.set(profile);
+        articles.set(fetchedArticles);
       }
     }
-  }
+  });
 
   function handleSearchSubmit(event: SubmitEvent): void {
     event.preventDefault();
-    void fetchArticlesByUsername();
+    void searchController.search(username);
   }
 
   function cancelSearch(): void {
-    activeRequestController?.abort();
+    searchController.cancel();
   }
 
-  function isAbortError(error: unknown): boolean {
-    return error instanceof Error && error.name === 'AbortError';
-  }
-
-  onDestroy(() => {
-    activeRequestController?.abort();
-  });
-
+  onDestroy(() => searchController.destroy());
 </script>
 
 <section class="search-hero" aria-labelledby="page-title">

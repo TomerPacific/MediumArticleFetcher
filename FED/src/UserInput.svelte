@@ -1,7 +1,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { fetchMediumRSSFeed } from './fetchService';
-  import { shouldShowSpinner, errorMessage, userProfile, userName, articles } from './AppStore';
+  import {
+    shouldShowSpinner,
+    errorMessage,
+    userProfile,
+    userName,
+    articles,
+    clearPreviousSearchState
+  } from './AppStore';
   import { UserProfile } from './UserProfile';
 
   let username = '';
@@ -15,12 +22,15 @@
 
     const requestController = new AbortController();
     activeRequestController = requestController;
+
+    // A new search replaces the previous result set. Clear it immediately so
+    // a failed or cancelled request cannot leave another author's data visible.
+    clearPreviousSearchState();
     $shouldShowSpinner = true;
-    $errorMessage = '';
 
     try {
       const response = await fetchMediumRSSFeed(searchUsername, requestController.signal);
-      if (requestController.signal.aborted) {
+      if (requestController.signal.aborted || activeRequestController !== requestController) {
         return;
       }
 
@@ -32,6 +42,11 @@
       $userProfile = userData;
       $articles = userArticles;
     } catch (error: unknown) {
+      // Ignore errors from a request that no longer owns the search state.
+      if (activeRequestController !== requestController) {
+        return;
+      }
+
       // Cancelling a search is an expected user action, not an application error.
       if (!isAbortError(error)) {
         $errorMessage = error instanceof Error
@@ -56,7 +71,12 @@
   }
 
   function isAbortError(error: unknown): boolean {
-    return error instanceof Error && error.name === 'AbortError';
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'name' in error &&
+      error.name === 'AbortError'
+    );
   }
 
   onDestroy(() => {

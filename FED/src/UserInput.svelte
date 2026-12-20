@@ -22,6 +22,8 @@
       setLoading: (isLoading) => shouldShowSpinner.set(isLoading),
       setError: (message) => errorMessage.set(message),
       setResults: (searchedUsername, profile, fetchedArticles) => {
+        // The API boundary already removes unusable articles. Keep this layer
+        // category-agnostic because categories are optional display metadata.
         userName.set(searchedUsername);
         userProfile.set(profile);
         articles.set(fetchedArticles);

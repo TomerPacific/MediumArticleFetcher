@@ -149,18 +149,21 @@ test('classifies malformed JSON as an invalid server response', async () => {
   await assert.rejects(fetchMediumRSSFeed('example'), /malformed JSON/);
 });
 
-test('rejects a successful HTTP response with an invalid API shape', async () => {
+test('filters malformed article entries from a successful API response', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({
     message: {
       link: 'https://medium.com/@example',
-      items: [{ title: 'Article without a link' }]
+      items: [
+        { title: 'Article without a link' },
+        { title: 'Valid article', link: 'https://medium.com/@example/valid', published: 1_700_000_000 }
+      ]
     }
   }), { status: 200 });
 
-  await assert.rejects(
-    fetchMediumRSSFeed('example'),
-    /Invalid server response: response\.message\.items\[0\]\.link is required/
-  );
+  const result = await fetchMediumRSSFeed('example');
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'Valid article');
 });
 
 test('retains valid articles when optional category metadata is missing', async () => {
@@ -205,6 +208,25 @@ test('accepts the backend RSS shape with object enclosures and a scalar feed cat
   assert.deepEqual(result.message.category, ['Technology']);
   assert.equal(result.message.items[0].title, 'Story with an RSS enclosure');
   assert.equal(Object.hasOwn(result.message.items[0], 'enclosures'), false);
+});
+
+test('ignores malformed feed-level category metadata in an API response', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    message: {
+      category: { unexpected: 'object' },
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'Valid article',
+        link: 'https://medium.com/@example/valid'
+      }]
+    }
+  }), { status: 200 });
+
+  const result = await fetchMediumRSSFeed('example');
+
+  assert.equal(result.message.category, undefined);
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'Valid article');
 });
 
 test('reports AbortError objects even when they are not Error instances', async () => {

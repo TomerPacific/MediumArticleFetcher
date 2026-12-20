@@ -15,7 +15,7 @@
   }
 
   function getCategories(category: string[] | undefined): string[] {
-    return category?.slice(0, 3) ?? [];
+    return category?.filter((value) => value.trim().length > 0).slice(0, 3) ?? [];
   }
 
   function getExcerpt(content: string | undefined): string {
@@ -52,13 +52,16 @@
     {#if $articles.length > 0}
       <div id="grid-container">
         {#each $articles as article, index (article.id || article.link || index)}
+          {@const categories = getCategories(article.category)}
           <article class="article-card">
             <div class="article-card-topline">
-              <div class="article-categories">
-                {#each getCategories(article.category) as category}
-                  <span class="category-tag">{category}</span>
-                {/each}
-              </div>
+              {#if categories.length > 0}
+                <div class="article-categories">
+                  {#each categories as category}
+                    <span class="category-tag">{category}</span>
+                  {/each}
+                </div>
+              {/if}
               <time>
                 {convertTimestampToDate(article.published)}
               </time>
@@ -89,7 +92,7 @@
       <div class="empty-state">
         <span class="empty-state-icon" aria-hidden="true">✳</span>
         <h3>No articles found</h3>
-        <p>This writer’s feed didn’t return any published articles. Try another username.</p>
+        <p>No usable articles were found in this writer’s feed. Try another username.</p>
       </div>
     {/if}
   </section>

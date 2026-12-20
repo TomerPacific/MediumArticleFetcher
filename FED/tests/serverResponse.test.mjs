@@ -85,6 +85,41 @@ test('accepts articles without optional category and content fields', () => {
   assert.equal(result.message.items[0].category, undefined);
 });
 
+test('retains articles with title, URL, and publication date but no category', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'A category-less story',
+        link: 'https://medium.com/@example/category-less',
+        published: 1_700_000_000
+      }]
+    }
+  });
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'A category-less story');
+  assert.equal(result.message.items[0].published, 1_700_000_000);
+  assert.equal(result.message.items[0].category, undefined);
+});
+
+test('retains articles with empty category arrays', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'A story with empty categories',
+        link: 'https://medium.com/@example/empty-categories',
+        published: 1_700_000_000,
+        category: []
+      }]
+    }
+  });
+
+  assert.equal(result.message.items.length, 1);
+  assert.deepEqual(result.message.items[0].category, []);
+});
+
 test('normalizes a single feed category string to an array', () => {
   const result = parseServerResponse({
     message: {
@@ -196,14 +231,25 @@ test('rejects a non-array article list', () => {
   );
 });
 
-test('rejects non-object article entries', () => {
+test('filters non-object article entries without rejecting the feed', () => {
   const payload = validPayload();
-  payload.message.items = [null];
+  payload.message.items = [null, payload.message.items[0]];
 
-  assert.throws(
-    () => parseServerResponse(payload),
-    /response\.message\.items\[0\] must be an object/
-  );
+  const result = parseServerResponse(payload);
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'A valid article');
+});
+
+test('returns an empty article list when every article entry is unusable', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [null, {}, { title: 'Unsafe', link: 'javascript:alert(1)' }]
+    }
+  });
+
+  assert.deepEqual(result.message.items, []);
 });
 
 test('accepts articles without titles so the UI can display its fallback', () => {
@@ -228,66 +274,118 @@ test('normalizes blank article titles to missing so the UI fallback is used', ()
   assert.equal(result.message.items[0].title, undefined);
 });
 
-test('rejects article titles when the supplied value has an invalid type', () => {
-  assert.throws(
-    () => parseServerResponse({
+test('filters articles whose supplied title has an invalid type', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [
+        { title: { text: 'Unexpected object' }, link: 'https://medium.com/@example/invalid' },
+        { title: 'Valid article', link: 'https://medium.com/@example/valid' }
+      ]
+    }
+  });
+
+  assert.deepEqual(result.message.items.map((article) => article.title), ['Valid article']);
+});
+
+test('filters articles with missing or unsafe links while retaining usable articles', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [
+        { title: 'Missing link' },
+        { title: 'Unsafe link', link: 'javascript:alert(1)' },
+        { title: 'Relative link', link: '/relative/path' },
+        { title: 'Usable article', link: 'https://medium.com/@example/usable', published: 1_700_000_000 }
+      ]
+    }
+  });
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'Usable article');
+});
+
+test('filters articles when supplied publication metadata has an invalid type', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [
+        { title: 'Invalid date', link: 'https://medium.com/@example/invalid', published: 'yesterday' },
+        { title: 'Valid date', link: 'https://medium.com/@example/valid', published: 1_700_000_000 }
+      ]
+    }
+  });
+
+  assert.deepEqual(result.message.items.map((article) => article.title), ['Valid date']);
+});
+
+test('retains a usable article when category metadata has an unexpected shape', () => {
+  const result = parseServerResponse({
+    message: {
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'Article with malformed category metadata',
+        link: 'https://medium.com/@example/article',
+        category: { name: 'Technology' }
+      }]
+    }
+  });
+
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].category, undefined);
+});
+
+test('ignores unexpected feed category objects without rejecting the profile or articles', () => {
+  const result = parseServerResponse({
+    message: {
+      category: { name: 'Technology' },
+      link: 'https://medium.com/@example',
+      items: [{
+        title: 'A usable article',
+        link: 'https://medium.com/@example/usable'
+      }]
+    }
+  });
+
+  assert.equal(result.message.category, undefined);
+  assert.equal(result.message.items.length, 1);
+  assert.equal(result.message.items[0].title, 'A usable article');
+});
+
+test('ignores mixed invalid values in feed category arrays while retaining strings', () => {
+  const result = parseServerResponse({
+    message: {
+      category: ['Technology', null, 42, { name: 'Writing' }, '  ', ' Engineering '],
+      link: 'https://medium.com/@example',
+      items: []
+    }
+  });
+
+  assert.deepEqual(result.message.category, ['Technology', 'Engineering']);
+});
+
+test('normalizes empty feed categories and treats null as absent metadata', () => {
+  for (const category of ['', []]) {
+    const result = parseServerResponse({
       message: {
-        link: 'https://medium.com/@example',
-        items: [{ title: { text: 'Unexpected object' }, link: 'https://medium.com/@example/article' }]
-      }
-    }),
-    /items\[0\]\.title must be a string/
-  );
-});
-
-test('rejects articles with missing or unsafe links', () => {
-  for (const link of [undefined, 'javascript:alert(1)', '/relative/path']) {
-    const article = { title: 'Article' };
-    if (link !== undefined) article.link = link;
-
-    assert.throws(
-      () => parseServerResponse({
-        message: {
-          link: 'https://medium.com/@example',
-          items: [article]
-        }
-      }),
-      /items\[0\]\.link/
-    );
-  }
-});
-
-test('rejects optional metadata when it has an unexpected type', () => {
-  const payload = validPayload();
-  payload.message.items[0].published = 'yesterday';
-
-  assert.throws(
-    () => parseServerResponse(payload),
-    /items\[0\]\.published must be a finite number/
-  );
-});
-
-test('rejects category values that are not strings or string arrays', () => {
-  const payload = validPayload();
-  payload.message.items[0].category = [1, 2];
-
-  assert.throws(
-    () => parseServerResponse(payload),
-    /items\[0\]\.category must be a string or an array of strings/
-  );
-});
-
-test('rejects invalid feed category values', () => {
-  assert.throws(
-    () => parseServerResponse({
-      message: {
-        category: { name: 'Technology' },
+        category,
         link: 'https://medium.com/@example',
         items: []
       }
-    }),
-    /response\.message\.category must be a string or an array of strings/
-  );
+    });
+
+    assert.deepEqual(result.message.category, []);
+  }
+
+  const resultWithNullCategory = parseServerResponse({
+    message: {
+      category: null,
+      link: 'https://medium.com/@example',
+      items: []
+    }
+  });
+
+  assert.equal(resultWithNullCategory.message.category, undefined);
 });
 
 test('rejects invalid optional response metadata instead of silently accepting it', () => {

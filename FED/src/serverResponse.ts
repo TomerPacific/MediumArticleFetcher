@@ -31,11 +31,20 @@ export function parseServerResponse(value: unknown): ServerResponse {
 
   const profileLink = expectHttpUrl(message.link, 'response.message.link');
   const rawItems = expectArray(message.items, 'response.message.items');
-  const items = rawItems.map((item, index) => parseArticle(item, `response.message.items[${index}]`));
+  // Article entries are independent: discard malformed items while retaining
+  // valid stories from the same feed. Category metadata is never required.
+  const items = rawItems.flatMap((item, index) => {
+    try {
+      return [parseArticle(item, `response.message.items[${index}]`)];
+    } catch (error: unknown) {
+      if (error instanceof InvalidServerResponseError) return [];
+      throw error;
+    }
+  });
 
-  // rss-to-json can represent a single category as a string and multiple
-  // categories as an array. Normalize both forms for the UI.
-  const category = readOptionalStringArray(message.category, 'response.message.category');
+  // Feed-level categories are optional display metadata. RSS parsers may
+  // return a string, an array, or an unexpected shape; normalize or ignore them.
+  const category = readOptionalCategories(message.category);
   const description = readOptionalString(message.description, 'response.message.description');
   const image = readOptionalHttpUrl(message.image, 'response.message.image');
   const title = readOptionalString(message.title, 'response.message.title');
@@ -62,7 +71,9 @@ function parseArticle(value: unknown, path: string): Article {
   if (title !== undefined) parsed.title = title;
 
   const author = readOptionalString(article.author, `${path}.author`);
-  const category = readOptionalStringArray(article.category, `${path}.category`);
+  // Category data is optional display metadata. If an RSS provider returns
+  // an unexpected category shape, keep the otherwise usable article.
+  const category = readOptionalCategories(article.category);
   const content = readOptionalString(article.content, `${path}.content`);
   const contentEncoded = readOptionalString(article.content_encoded, `${path}.content_encoded`);
   const created = readOptionalNumber(article.created, `${path}.created`);
@@ -80,6 +91,23 @@ function parseArticle(value: unknown, path: string): Article {
   if (url !== undefined) parsed.url = url;
 
   return parsed;
+}
+
+
+/**
+ * Feed and article categories are optional display metadata, not required
+ * response fields. Normalize supported string/array shapes and ignore
+ * unexpected values so malformed category metadata never rejects usable data.
+ */
+function readOptionalCategories(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' && !Array.isArray(value)) return undefined;
+
+  const values: unknown[] = typeof value === 'string' ? [value] : value;
+  return values
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
 }
 
 function expectRecord(value: unknown, path: string): Record<string, unknown> {
@@ -128,23 +156,6 @@ function readOptionalNumber(value: unknown, path: string): number | undefined {
     throw invalidField(path, 'must be a finite number');
   }
   return value;
-}
-
-function readOptionalStringArray(value: unknown, path: string): string[] | undefined {
-  if (value === undefined || value === null) return undefined;
-
-  if (typeof value === 'string') {
-    const category = value.trim();
-    return category.length > 0 ? [category] : [];
-  }
-
-  if (!Array.isArray(value) || !value.every((item: unknown) => typeof item === 'string')) {
-    throw invalidField(path, 'must be a string or an array of strings');
-  }
-
-  return value
-    .map((item: string) => item.trim())
-    .filter((item: string) => item.length > 0);
 }
 
 function readOptionalHttpUrl(value: unknown, path: string): string | undefined {
